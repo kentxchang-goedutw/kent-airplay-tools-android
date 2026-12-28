@@ -4,6 +4,13 @@
 
 > **Made by [阿剛老師](https://kentxchang.blogspot.tw)** · 目前版本：`v1.0.7`（Android 7.0 / API 24 以上）
 
+## 📥 立即下載安裝（APK）
+
+- **直接下載最新版 APK**：[tw.kentxchang.toushanglaiairplay-Signed.apk (v1.0.7, 45.26 MB)](https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/download/v1.0.7/tw.kentxchang.toushanglaiairplay-Signed.apk)
+- **版本發佈頁（Releases）**：https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/latest
+
+> 安裝提示：下載後在 Android 裝置點擊 APK 即可安裝（首次安裝若系統提示安全性警告，請允許「安裝未知來源應用程式」）。
+
 ---
 
 ## ✨ 安卓版主要功能
