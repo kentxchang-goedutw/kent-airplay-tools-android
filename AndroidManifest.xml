@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="tw.kentxchang.toushanglaiairplay"
+          android:versionCode="8"
+          android:versionName="1.0.7">
+
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <application
+      android:allowBackup="true"
+      android:icon="@drawable/app_icon"
+      android:label="投上來 AirPlay"
+      android:hardwareAccelerated="true"
+      android:usesCleartextTraffic="true"
+      android:theme="@style/AppTheme">
+  </application>
+</manifest>

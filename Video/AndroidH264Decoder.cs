@@ -1,0 +1,301 @@
+using System;
+using System.Collections.Generic;
+using Android.Media;
+using Android.OS;
+using Android.Views;
+using Java.Nio;
+
+namespace TouShangLaiAirPlay.Video
+{
+    /// <summary>
+    /// Hardware-accelerated H.264 decoder using Android MediaCodec rendering directly to a Surface,
+    /// with explicit SPS/PPS csd-0/csd-1 configuration and software decoder fallback.
+    /// </summary>
+    public sealed class AndroidH264Decoder : IDisposable
+    {
+        private readonly object _lock = new();
+        private readonly Action<string>? _log;
+        private MediaCodec? _codec;
+        private Surface? _surface;
+        private readonly MediaCodec.BufferInfo _bufferInfo = new();
+        private int _width;
+        private int _height;
+        private long _ptsUs;
+        private byte[]? _cachedSps;
+        private byte[]? _cachedPps;
+        private bool _forceSoftware;
+        private bool _loggedFirstFrame;
+        private bool _disposed;
+
+        public event Action<int, int>? VideoSizeChanged;
+        public event Action? FrameRendered;
+
+        public AndroidH264Decoder(Surface surface, int width = 1920, int height = 1080, Action<string>? log = null)
+        {
+            _surface = surface;
+            _width = width > 16 ? width : 1920;
+            _height = height > 16 ? height : 1080;
+            _log = log;
+        }
+
+        private bool InitCodec(int width, int height)
+        {
+            ReleaseCodec();
+            if (_surface == null || !_surface.IsValid) return false;
+
+            int w = width > 16 ? width : 1920;
+            int h = height > 16 ? height : 1080;
+
+            var format = MediaFormat.CreateVideoFormat(MediaFormat.MimetypeVideoAvc, w, h);
+            format.SetInteger(MediaFormat.KeyMaxInputSize, 4 * 1024 * 1024);
+
+            if (_cachedSps != null && _cachedSps.Length > 0)
+                format.SetByteBuffer("csd-0", ByteBuffer.Wrap(_cachedSps));
+            if (_cachedPps != null && _cachedPps.Length > 0)
+                format.SetByteBuffer("csd-1", ByteBuffer.Wrap(_cachedPps));
+
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+            {
+                try { format.SetInteger("low-latency", 1); } catch { }
+            }
+
+            string? chosenName = null;
+            try
+            {
+                if (!_forceSoftware)
+                {
+                    _codec = MediaCodec.CreateDecoderByType(MediaFormat.MimetypeVideoAvc);
+                    chosenName = _codec.Name;
+                    _codec.Configure(format, _surface, null, MediaCodecConfigFlags.None);
+                    _codec.Start();
+                }
+                else
+                {
+                    _codec = CreateSoftwareAvcDecoder();
+                    chosenName = _codec.Name;
+                    _codec.Configure(format, _surface, null, MediaCodecConfigFlags.None);
+                    _codec.Start();
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"H.264 解碼器 ({chosenName ?? "default"}) 初始化失敗: {ex.Message}");
+                ReleaseCodec();
+                if (!_forceSoftware)
+                {
+                    _forceSoftware = true;
+                    try
+                    {
+                        _codec = CreateSoftwareAvcDecoder();
+                        chosenName = _codec.Name;
+                        _codec.Configure(format, _surface, null, MediaCodecConfigFlags.None);
+                        _codec.Start();
+                        _log?.Invoke($"已切換為軟體 H.264 解碼器: {chosenName}");
+                    }
+                    catch (Exception swEx)
+                    {
+                        _log?.Invoke($"軟體 H.264 解碼器初始化失敗: {swEx.Message}");
+                        ReleaseCodec();
+                        return false;
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            _ptsUs = 0;
+            _loggedFirstFrame = false;
+            _log?.Invoke($"H.264 解碼器已啟動: {chosenName} ({w}x{h}, SPS={_cachedSps?.Length ?? 0}B, PPS={_cachedPps?.Length ?? 0}B)");
+            return true;
+        }
+
+        private static MediaCodec CreateSoftwareAvcDecoder()
+        {
+            string[] candidates = { "c2.android.avc.decoder", "OMX.google.h264.decoder" };
+            foreach (var name in candidates)
+            {
+                try { return MediaCodec.CreateByCodecName(name); } catch { }
+            }
+            return MediaCodec.CreateDecoderByType(MediaFormat.MimetypeVideoAvc);
+        }
+
+        public void DecodeAndRender(byte[] annexBData, bool spsPpsChanged, int width, int height)
+        {
+            if (annexBData == null || annexBData.Length == 0) return;
+
+            lock (_lock)
+            {
+                if (_disposed || _surface == null || !_surface.IsValid) return;
+
+                bool extractedNewCsd = ExtractSpsPps(annexBData);
+
+                if (width > 16) _width = width;
+                if (height > 16) _height = height;
+
+                if (_codec == null || spsPpsChanged)
+                {
+                    // Wait until we have SPS/PPS so MediaCodec configures reliably across all SoCs
+                    if (_cachedSps == null || _cachedPps == null)
+                    {
+                        if (!extractedNewCsd) return;
+                    }
+
+                    if (!InitCodec(_width, _height))
+                        return;
+                }
+
+                if (_codec == null) return;
+
+                try
+                {
+                    int inIndex = _codec.DequeueInputBuffer(20_000);
+                    if (inIndex >= 0)
+                    {
+                        var inBuf = _codec.GetInputBuffer(inIndex);
+                        if (inBuf != null)
+                        {
+                            inBuf.Clear();
+                            if (inBuf.Capacity() < annexBData.Length)
+                            {
+                                _log?.Invoke($"H.264 輸入緩衝不足: cap={inBuf.Capacity()}, frame={annexBData.Length}");
+                                return;
+                            }
+                            inBuf.Put(annexBData);
+                            _ptsUs += 16_666;
+                            _codec.QueueInputBuffer(inIndex, 0, annexBData.Length, _ptsUs, MediaCodecBufferFlags.None);
+                        }
+                    }
+
+                    DrainOutput();
+                }
+                catch (Exception ex)
+                {
+                    _log?.Invoke($"H.264 解碼例外，重建解碼器: {ex.Message}");
+                    if (!_forceSoftware)
+                    {
+                        // Retry once with same codec; if still failing, fallback to software
+                        try { InitCodec(_width, _height); } catch { }
+                    }
+                    else
+                    {
+                        try { InitCodec(_width, _height); } catch { }
+                    }
+                }
+            }
+        }
+
+        private bool ExtractSpsPps(byte[] data)
+        {
+            bool found = false;
+            var starts = new List<int>();
+
+            for (int i = 0; i <= data.Length - 4; i++)
+            {
+                if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1)
+                {
+                    starts.Add(i);
+                    i += 3;
+                }
+            }
+
+            for (int s = 0; s < starts.Count; s++)
+            {
+                int start = starts[s];
+                int end = (s + 1 < starts.Count) ? starts[s + 1] : data.Length;
+                int len = end - start;
+                if (len <= 4) continue;
+
+                int nalType = data[start + 4] & 0x1F;
+                if (nalType == 7) // SPS
+                {
+                    var sps = new byte[len];
+                    System.Buffer.BlockCopy(data, start, sps, 0, len);
+                    _cachedSps = sps;
+                    found = true;
+                }
+                else if (nalType == 8) // PPS
+                {
+                    var pps = new byte[len];
+                    System.Buffer.BlockCopy(data, start, pps, 0, len);
+                    _cachedPps = pps;
+                    found = true;
+                }
+            }
+
+            return found;
+        }
+
+        private void DrainOutput()
+        {
+            if (_codec == null) return;
+
+            for (int i = 0; i < 8; i++)
+            {
+                int outIndex = _codec.DequeueOutputBuffer(_bufferInfo, 5_000);
+                if (outIndex == (int)MediaCodecInfoState.TryAgainLater)
+                {
+                    break;
+                }
+                else if (outIndex == (int)MediaCodecInfoState.OutputFormatChanged)
+                {
+                    try
+                    {
+                        var fmt = _codec.OutputFormat;
+                        int w = fmt.GetInteger(MediaFormat.KeyWidth);
+                        int h = fmt.GetInteger(MediaFormat.KeyHeight);
+                        if (fmt.ContainsKey("crop-right") && fmt.ContainsKey("crop-left"))
+                            w = fmt.GetInteger("crop-right") - fmt.GetInteger("crop-left") + 1;
+                        if (fmt.ContainsKey("crop-bottom") && fmt.ContainsKey("crop-top"))
+                            h = fmt.GetInteger("crop-bottom") - fmt.GetInteger("crop-top") + 1;
+
+                        if (w > 0 && h > 0)
+                        {
+                            _width = w;
+                            _height = h;
+                            _log?.Invoke($"H.264 輸出格式變更: {w}x{h}");
+                            VideoSizeChanged?.Invoke(w, h);
+                        }
+                    }
+                    catch { }
+                }
+                else if (outIndex >= 0)
+                {
+                    _codec.ReleaseOutputBuffer(outIndex, true);
+                    if (!_loggedFirstFrame)
+                    {
+                        _loggedFirstFrame = true;
+                        _log?.Invoke($"H.264 首幀渲染成功 ({_width}x{_height})");
+                    }
+                    FrameRendered?.Invoke();
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+
+        private void ReleaseCodec()
+        {
+            if (_codec != null)
+            {
+                try { _codec.Stop(); } catch { }
+                try { _codec.Release(); } catch { }
+                _codec = null;
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                ReleaseCodec();
+                _surface = null;
+            }
+        }
+    }
+}
