@@ -24,17 +24,21 @@ namespace TouShangLaiAirPlay.Video
         private byte[]? _cachedSps;
         private byte[]? _cachedPps;
         private bool _forceSoftware;
+        private int _consecutiveErrors;
         private bool _loggedFirstFrame;
         private bool _disposed;
 
         public event Action<int, int>? VideoSizeChanged;
         public event Action? FrameRendered;
 
-        public AndroidH264Decoder(Surface surface, int width = 1920, int height = 1080, Action<string>? log = null)
+        public bool IsSoftwareMode => _forceSoftware;
+
+        public AndroidH264Decoder(Surface surface, int width = 1920, int height = 1080, bool preferSoftware = false, Action<string>? log = null)
         {
             _surface = surface;
             _width = width > 16 ? width : 1920;
             _height = height > 16 ? height : 1080;
+            _forceSoftware = preferSoftware;
             _log = log;
         }
 
@@ -54,7 +58,7 @@ namespace TouShangLaiAirPlay.Video
             if (_cachedPps != null && _cachedPps.Length > 0)
                 format.SetByteBuffer("csd-1", ByteBuffer.Wrap(_cachedPps));
 
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+            if (!_forceSoftware && Build.VERSION.SdkInt >= BuildVersionCodes.R)
             {
                 try { format.SetInteger("low-latency", 1); } catch { }
             }
@@ -106,8 +110,10 @@ namespace TouShangLaiAirPlay.Video
             }
 
             _ptsUs = 0;
+            _consecutiveErrors = 0;
             _loggedFirstFrame = false;
-            _log?.Invoke($"H.264 解碼器已啟動: {chosenName} ({w}x{h}, SPS={_cachedSps?.Length ?? 0}B, PPS={_cachedPps?.Length ?? 0}B)");
+            string modeTag = _forceSoftware ? "軟解" : "硬解";
+            _log?.Invoke($"H.264 解碼器已啟動: {chosenName} [{modeTag}] ({w}x{h}, SPS={_cachedSps?.Length ?? 0}B, PPS={_cachedPps?.Length ?? 0}B)");
             return true;
         }
 
@@ -169,19 +175,18 @@ namespace TouShangLaiAirPlay.Video
                     }
 
                     DrainOutput();
+                    _consecutiveErrors = 0;
                 }
                 catch (Exception ex)
                 {
-                    _log?.Invoke($"H.264 解碼例外，重建解碼器: {ex.Message}");
-                    if (!_forceSoftware)
+                    _consecutiveErrors++;
+                    _log?.Invoke($"H.264 解碼例外 (#{_consecutiveErrors})，重建解碼器: {ex.Message}");
+                    if (!_forceSoftware && _consecutiveErrors >= 3)
                     {
-                        // Retry once with same codec; if still failing, fallback to software
-                        try { InitCodec(_width, _height); } catch { }
+                        _forceSoftware = true;
+                        _log?.Invoke("硬體 H.264 解碼連續失敗，自動切換為軟體解碼器");
                     }
-                    else
-                    {
-                        try { InitCodec(_width, _height); } catch { }
-                    }
+                    try { InitCodec(_width, _height); } catch { }
                 }
             }
         }
@@ -254,7 +259,8 @@ namespace TouShangLaiAirPlay.Video
                         {
                             _width = w;
                             _height = h;
-                            _log?.Invoke($"H.264 輸出格式變更: {w}x{h}");
+                            string colorDiag = DescribeOutputColorFormat(fmt);
+                            _log?.Invoke($"H.264 輸出格式變更: {w}x{h} | {colorDiag}");
                             VideoSizeChanged?.Invoke(w, h);
                         }
                     }
@@ -275,6 +281,72 @@ namespace TouShangLaiAirPlay.Video
                     break;
                 }
             }
+        }
+
+        private static string DescribeOutputColorFormat(MediaFormat fmt)
+        {
+            var parts = new List<string>();
+
+            if (fmt.ContainsKey(MediaFormat.KeyColorFormat))
+            {
+                int cf = fmt.GetInteger(MediaFormat.KeyColorFormat);
+                string cfName = cf switch
+                {
+                    0x7F420888 => "YUV420Flexible",
+                    19 => "YUV420Planar(I420)",
+                    21 => "YUV420SemiPlanar(NV12)",
+                    0x7F000789 => "Surface",
+                    _ => "Vendor"
+                };
+                parts.Add($"fmt={cfName}(0x{cf:X})");
+            }
+
+            if (fmt.ContainsKey(MediaFormat.KeyColorStandard))
+            {
+                int cs = fmt.GetInteger(MediaFormat.KeyColorStandard);
+                string csName = cs switch
+                {
+                    1 => "BT709",
+                    2 => "BT601_PAL",
+                    4 => "BT601_NTSC",
+                    6 => "BT2020",
+                    _ => cs.ToString()
+                };
+                parts.Add($"std={csName}");
+            }
+
+            if (fmt.ContainsKey(MediaFormat.KeyColorRange))
+            {
+                int cr = fmt.GetInteger(MediaFormat.KeyColorRange);
+                string crName = cr switch
+                {
+                    1 => "Full",
+                    2 => "Limited",
+                    _ => cr.ToString()
+                };
+                parts.Add($"range={crName}");
+            }
+
+            if (fmt.ContainsKey(MediaFormat.KeyColorTransfer))
+            {
+                int ct = fmt.GetInteger(MediaFormat.KeyColorTransfer);
+                string ctName = ct switch
+                {
+                    1 => "Linear",
+                    3 => "SDR",
+                    6 => "ST2084(PQ)",
+                    7 => "HLG",
+                    _ => ct.ToString()
+                };
+                parts.Add($"xfer={ctName}");
+            }
+
+            if (fmt.ContainsKey("stride"))
+                parts.Add($"stride={fmt.GetInteger("stride")}");
+            if (fmt.ContainsKey("slice-height"))
+                parts.Add($"sliceH={fmt.GetInteger("slice-height")}");
+
+            return parts.Count > 0 ? string.Join(", ", parts) : "color=default";
         }
 
         private void ReleaseCodec()

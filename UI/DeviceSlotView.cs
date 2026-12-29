@@ -11,7 +11,7 @@ using TouShangLaiAirPlay.Video;
 
 namespace TouShangLaiAirPlay.UI
 {
-    public sealed class DeviceSlotView : FrameLayout, TextureView.ISurfaceTextureListener
+    public sealed class DeviceSlotView : FrameLayout, TextureView.ISurfaceTextureListener, ISurfaceHolderCallback
     {
         private static readonly Color[] SlotBorderColors =
         {
@@ -41,11 +41,15 @@ namespace TouShangLaiAirPlay.UI
         private readonly object _decoderLock = new();
         private AndroidH264Decoder? _decoder;
         private Surface? _surface;
+        private bool _ownsSurface;
+        private byte[]? _cachedSpsPpsFrame;
         private byte[]? _lastKeyFrame;
         private int _lastKeyW;
         private int _lastKeyH;
 
-        private readonly TextureView _textureView;
+        private readonly FrameLayout _videoContainer;
+        private TextureView? _textureView;
+        private SurfaceView? _surfaceView;
         private readonly LinearLayout _idlePanel;
         private readonly TextView _idleBadgeText;
         private readonly TextView _idleTitleText;
@@ -66,6 +70,8 @@ namespace TouShangLaiAirPlay.UI
         private bool _isMaximized;
         private bool _isFullscreen;
         private bool _stretchFill;
+        private bool _useSoftwareDecoder;
+        private bool _useSurfaceView;
         private bool _isMuted;
         private int _rotationAngle;
         private int _videoWidth = 1920;
@@ -91,13 +97,11 @@ namespace TouShangLaiAirPlay.UI
             SetPadding(Dp(2), Dp(2), Dp(2), Dp(2));
             UpdateCardBackground();
 
-            // Video TextureView — MUST stay Visible from creation so Android triggers OnSurfaceTextureAvailable!
-            _textureView = new TextureView(context)
-            {
-                SurfaceTextureListener = this,
-                Visibility = ViewStates.Visible
-            };
-            AddView(_textureView, new LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+            // Video container hosting either TextureView (default) or SurfaceView (big-screen compatibility mode)
+            _videoContainer = new FrameLayout(context);
+            _videoContainer.SetBackgroundColor(Color.Black);
+            AddView(_videoContainer, new LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+            MountVideoView(useSurfaceView: false);
 
             // Idle Panel (opaque cover over TextureView until first frame is rendered)
             _idlePanel = new LinearLayout(context)
@@ -212,7 +216,15 @@ namespace TouShangLaiAirPlay.UI
             _topOverlay.AddView(_muteBtn);
 
             _rotateBtn = CreateMiniButton("⟳");
-            _rotateBtn.Click += (_, _) => ApplyRotation(_rotationAngle + 90, save: true);
+            _rotateBtn.Click += (_, _) =>
+            {
+                if (_useSurfaceView)
+                {
+                    Toast.MakeText(Context, "Surface 大屏模式不支援手動旋轉，請切換回 Texture 模式", ToastLength.Short)?.Show();
+                    return;
+                }
+                ApplyRotation(_rotationAngle + 90, save: true);
+            };
             _topOverlay.AddView(_rotateBtn);
 
             _maximizeBtn = CreateMiniButton("⛶");
@@ -293,6 +305,92 @@ namespace TouShangLaiAirPlay.UI
             Background = bg;
         }
 
+        public void SetVideoModes(bool useSoftwareDecoder, bool useSurfaceView)
+        {
+            bool decoderChanged = _useSoftwareDecoder != useSoftwareDecoder;
+            bool renderChanged = _useSurfaceView != useSurfaceView;
+            _useSoftwareDecoder = useSoftwareDecoder;
+            _useSurfaceView = useSurfaceView;
+
+            if (!decoderChanged && !renderChanged)
+                return;
+
+            _uiHandler.Post(() =>
+            {
+                if (renderChanged)
+                {
+                    LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] 切換渲染模式 → {(useSurfaceView ? "SurfaceView (大屏相容)" : "TextureView")}");
+                    MountVideoView(useSurfaceView);
+                }
+                else if (decoderChanged)
+                {
+                    LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] 切換解碼模式 → {(useSoftwareDecoder ? "軟體解碼" : "硬體解碼")}");
+                    lock (_decoderLock)
+                    {
+                        _decoder?.Dispose();
+                        _decoder = null;
+                        if (_surface != null && _surface.IsValid)
+                        {
+                            RestartDecoderWithCachedFramesLocked();
+                        }
+                    }
+                }
+            });
+        }
+
+        private void MountVideoView(bool useSurfaceView)
+        {
+            lock (_decoderLock)
+            {
+                _decoder?.Dispose();
+                _decoder = null;
+                ReleaseSurfaceLocked();
+            }
+
+            if (_textureView != null)
+            {
+                _textureView.SurfaceTextureListener = null;
+                _textureView = null;
+            }
+            if (_surfaceView != null)
+            {
+                _surfaceView.Holder?.RemoveCallback(this);
+                _surfaceView = null;
+            }
+            _videoContainer.RemoveAllViews();
+
+            if (useSurfaceView)
+            {
+                _surfaceView = new SurfaceView(Context!)
+                {
+                    Visibility = ViewStates.Visible
+                };
+                _surfaceView.Holder?.AddCallback(this);
+                _videoContainer.AddView(_surfaceView, new LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent, GravityFlags.Center));
+            }
+            else
+            {
+                // TextureView — MUST stay Visible from creation so Android triggers OnSurfaceTextureAvailable!
+                _textureView = new TextureView(Context!)
+                {
+                    SurfaceTextureListener = this,
+                    Visibility = ViewStates.Visible
+                };
+                _videoContainer.AddView(_textureView, new LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+            }
+
+            UpdateTextureTransform();
+        }
+
+        protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+        {
+            base.OnSizeChanged(w, h, oldw, oldh);
+            if (w != oldw || h != oldh)
+            {
+                _uiHandler.Post(UpdateTextureTransform);
+            }
+        }
+
         public void SetStretchFill(bool stretchFill)
         {
             _stretchFill = stretchFill;
@@ -352,6 +450,7 @@ namespace TouShangLaiAirPlay.UI
             {
                 _decoder?.Dispose();
                 _decoder = null;
+                _cachedSpsPpsFrame = null;
                 _lastKeyFrame = null;
             }
 
@@ -389,11 +488,19 @@ namespace TouShangLaiAirPlay.UI
         {
             lock (_decoderLock)
             {
-                if (spsPpsChanged || _lastKeyFrame == null || ContainsSps(annexBData))
+                bool hasSps = ContainsSps(annexBData);
+                if (spsPpsChanged || hasSps)
+                {
+                    _cachedSpsPpsFrame = annexBData;
+                    _lastKeyW = width > 16 ? width : _lastKeyW;
+                    _lastKeyH = height > 16 ? height : _lastKeyH;
+                }
+
+                if (spsPpsChanged || _lastKeyFrame == null || hasSps || ContainsIdr(annexBData))
                 {
                     _lastKeyFrame = annexBData;
-                    _lastKeyW = width;
-                    _lastKeyH = height;
+                    if (width > 16) _lastKeyW = width;
+                    if (height > 16) _lastKeyH = height;
                 }
 
                 if (_surface == null || !_surface.IsValid)
@@ -412,7 +519,7 @@ namespace TouShangLaiAirPlay.UI
 
         private static bool ContainsSps(byte[] data)
         {
-            int limit = Math.Min(data.Length - 5, 64);
+            int limit = Math.Min(data.Length - 5, 128);
             for (int i = 0; i <= limit; i++)
             {
                 if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1 && (data[i + 4] & 0x1F) == 7)
@@ -421,9 +528,25 @@ namespace TouShangLaiAirPlay.UI
             return false;
         }
 
+        private static bool ContainsIdr(byte[] data)
+        {
+            int limit = Math.Min(data.Length - 5, 256);
+            for (int i = 0; i <= limit; i++)
+            {
+                if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1 && (data[i + 4] & 0x1F) == 5)
+                    return true;
+            }
+            return false;
+        }
+
         private AndroidH264Decoder CreateDecoder(Surface surface, int width, int height)
         {
-            var dec = new AndroidH264Decoder(surface, width, height, msg => LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] {msg}"));
+            var dec = new AndroidH264Decoder(
+                surface,
+                width,
+                height,
+                preferSoftware: _useSoftwareDecoder,
+                log: msg => LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] {msg}"));
             dec.VideoSizeChanged += (w, h) =>
             {
                 _videoWidth = w;
@@ -432,6 +555,24 @@ namespace TouShangLaiAirPlay.UI
             };
             dec.FrameRendered += OnFrameRendered;
             return dec;
+        }
+
+        private void RestartDecoderWithCachedFramesLocked()
+        {
+            if (_surface == null || !_surface.IsValid) return;
+            if (_cachedSpsPpsFrame == null && _lastKeyFrame == null) return;
+
+            _decoder?.Dispose();
+            _decoder = CreateDecoder(_surface, _lastKeyW > 16 ? _lastKeyW : _videoWidth, _lastKeyH > 16 ? _lastKeyH : _videoHeight);
+
+            if (_cachedSpsPpsFrame != null)
+            {
+                _decoder.DecodeAndRender(_cachedSpsPpsFrame, true, _lastKeyW, _lastKeyH);
+            }
+            if (_lastKeyFrame != null && !ReferenceEquals(_lastKeyFrame, _cachedSpsPpsFrame))
+            {
+                _decoder.DecodeAndRender(_lastKeyFrame, _cachedSpsPpsFrame == null, _lastKeyW, _lastKeyH);
+            }
         }
 
         private void OnFrameRendered()
@@ -458,7 +599,6 @@ namespace TouShangLaiAirPlay.UI
                     {
                         _hasVideoFrame = true;
                         _idlePanel.Visibility = ViewStates.Gone;
-                        _textureView.Visibility = ViewStates.Visible;
                         UpdateCardBackground();
                         UpdateTextureTransform();
                     }
@@ -469,6 +609,45 @@ namespace TouShangLaiAirPlay.UI
 
         private void UpdateTextureTransform()
         {
+            if (_useSurfaceView && _surfaceView != null)
+            {
+                int containerW = _videoContainer.Width;
+                int containerH = _videoContainer.Height;
+                if (containerW <= 0 || containerH <= 0 || _videoWidth <= 0 || _videoHeight <= 0)
+                    return;
+
+                int targetW = containerW;
+                int targetH = containerH;
+                if (!_stretchFill)
+                {
+                    float viewRatio = (float)containerW / containerH;
+                    float contentRatio = (float)_videoWidth / _videoHeight;
+                    if (contentRatio > viewRatio)
+                    {
+                        targetW = containerW;
+                        targetH = Math.Max(1, (int)Math.Round(containerW / contentRatio));
+                    }
+                    else
+                    {
+                        targetH = containerH;
+                        targetW = Math.Max(1, (int)Math.Round(containerH * contentRatio));
+                    }
+                }
+
+                if (_surfaceView.LayoutParameters is LayoutParams lp)
+                {
+                    if (lp.Width != targetW || lp.Height != targetH || lp.Gravity != GravityFlags.Center)
+                    {
+                        lp.Width = targetW;
+                        lp.Height = targetH;
+                        lp.Gravity = GravityFlags.Center;
+                        _surfaceView.LayoutParameters = lp;
+                    }
+                }
+                return;
+            }
+
+            if (_textureView == null) return;
             int viewW = _textureView.Width;
             int viewH = _textureView.Height;
             if (viewW <= 0 || viewH <= 0 || _videoWidth <= 0 || _videoHeight <= 0)
@@ -523,20 +702,29 @@ namespace TouShangLaiAirPlay.UI
             _textureView.SetTransform(matrix);
         }
 
+        private void ReleaseSurfaceLocked()
+        {
+            if (_surface != null)
+            {
+                if (_ownsSurface)
+                {
+                    try { _surface.Release(); } catch { }
+                }
+                _surface = null;
+                _ownsSurface = false;
+            }
+        }
+
         public void OnSurfaceTextureAvailable(SurfaceTexture surface, int width, int height)
         {
+            if (_useSurfaceView) return;
             LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] TextureView Surface 就緒 ({width}x{height})");
             lock (_decoderLock)
             {
-                _surface?.Release();
+                ReleaseSurfaceLocked();
                 _surface = new Surface(surface);
-                if (_lastKeyFrame != null)
-                {
-                    var frame = _lastKeyFrame;
-                    _decoder?.Dispose();
-                    _decoder = CreateDecoder(_surface, _lastKeyW, _lastKeyH);
-                    _decoder.DecodeAndRender(frame, true, _lastKeyW, _lastKeyH);
-                }
+                _ownsSurface = true;
+                RestartDecoderWithCachedFramesLocked();
             }
             UpdateTextureTransform();
         }
@@ -550,15 +738,50 @@ namespace TouShangLaiAirPlay.UI
         {
             lock (_decoderLock)
             {
-                _decoder?.Dispose();
-                _decoder = null;
-                _surface?.Release();
-                _surface = null;
+                if (!_useSurfaceView)
+                {
+                    _decoder?.Dispose();
+                    _decoder = null;
+                    ReleaseSurfaceLocked();
+                }
             }
             return true;
         }
 
         public void OnSurfaceTextureUpdated(SurfaceTexture surface) { }
+
+        public void SurfaceCreated(ISurfaceHolder holder)
+        {
+            if (!_useSurfaceView) return;
+            LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] SurfaceView Surface 就緒");
+            lock (_decoderLock)
+            {
+                ReleaseSurfaceLocked();
+                _surface = holder.Surface;
+                _ownsSurface = false;
+                RestartDecoderWithCachedFramesLocked();
+            }
+            _uiHandler.Post(UpdateTextureTransform);
+        }
+
+        public void SurfaceChanged(ISurfaceHolder holder, Format format, int width, int height)
+        {
+            if (!_useSurfaceView) return;
+            _uiHandler.Post(UpdateTextureTransform);
+        }
+
+        public void SurfaceDestroyed(ISurfaceHolder holder)
+        {
+            lock (_decoderLock)
+            {
+                if (_useSurfaceView)
+                {
+                    _decoder?.Dispose();
+                    _decoder = null;
+                    ReleaseSurfaceLocked();
+                }
+            }
+        }
 
         public void Cleanup()
         {
@@ -566,8 +789,7 @@ namespace TouShangLaiAirPlay.UI
             {
                 _decoder?.Dispose();
                 _decoder = null;
-                _surface?.Release();
-                _surface = null;
+                ReleaseSurfaceLocked();
             }
         }
 

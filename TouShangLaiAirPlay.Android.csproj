@@ -9,8 +9,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationId>tw.kentxchang.toushanglaiairplay</ApplicationId>
     <ApplicationTitle>投上來 AirPlay</ApplicationTitle>
-    <ApplicationVersion>8</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.7</ApplicationDisplayVersion>
+    <ApplicationVersion>9</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.8</ApplicationDisplayVersion>
     <RootNamespace>TouShangLaiAirPlay</RootNamespace>
     <AssemblyName>TouShangLaiAirPlay.Android</AssemblyName>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
@@ -31,20 +31,9 @@
     <PackageReference Include="Makaretu.Dns.Multicast.New" Version="0.38.0" />
   </ItemGroup>
 
-  <!-- 共用原專案的 AirPlay 核心與偏好設定 -->
-  <ItemGroup>
-    <Compile Include="..\AirPlay\**\*.cs" Link="AirPlay\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="..\AppSettings.cs" Link="AppSettings.cs" />
-  </ItemGroup>
-
   <!-- FairPlay 內嵌資源表 -->
   <ItemGroup>
-    <EmbeddedResource Include="..\AirPlay\Resources\table_s*.bin" LogicalName="AirPlay.Resources.%(Filename)%(Extension)" />
-  </ItemGroup>
-
-  <!-- 應用程式圖示 -->
-  <ItemGroup>
-    <AndroidResource Include="..\Assets\app.png" Link="Resources\drawable\app_icon.png" />
+    <EmbeddedResource Include="AirPlay\Resources\table_s*.bin" LogicalName="AirPlay.Resources.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

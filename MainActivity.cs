@@ -52,6 +52,8 @@ namespace TouShangLaiAirPlay
         private Button _autoViewBtn = null!;
         private Button _quadViewBtn = null!;
         private Button _stretchBtn = null!;
+        private Button _decoderModeBtn = null!;
+        private Button _renderModeBtn = null!;
         private Button _drawToggleBtn = null!;
         private Button _pinToggleBtn = null!;
         private Button _pinRefreshBtn = null!;
@@ -65,7 +67,13 @@ namespace TouShangLaiAirPlay
         private int _maximizedSlot = -1;
         private bool _isFullscreen;
         private bool _stretchFill;
+        private bool _useSoftwareDecoder;
+        private bool _useSurfaceView;
         private bool _drawPanelOpen;
+
+        private const string VideoPrefsName = "TouShangLaiVideoPrefs";
+        private const string PrefKeySoftwareDecoder = "use_sw_decoder";
+        private const string PrefKeySurfaceView = "use_surface_view";
 
         private readonly object _logLock = new();
         private readonly Queue<string> _logLines = new();
@@ -77,6 +85,8 @@ namespace TouShangLaiAirPlay
             Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
 
             _stretchFill = AppSettings.Current.StretchFill;
+            LoadVideoModePrefs();
+            LogDeviceDiagnostics();
             BuildUi();
             AcquireMulticastLock();
             StartAirPlayServer();
@@ -192,6 +202,14 @@ namespace TouShangLaiAirPlay
             _stretchBtn.Click += (_, _) => ToggleStretchFill();
             _topToolbar.AddView(_stretchBtn);
 
+            _decoderModeBtn = CreateToolbarButton(_useSoftwareDecoder ? "🧩 軟解" : "⚡ 硬解", accent: _useSoftwareDecoder);
+            _decoderModeBtn.Click += (_, _) => ToggleDecoderMode();
+            _topToolbar.AddView(_decoderModeBtn);
+
+            _renderModeBtn = CreateToolbarButton(_useSurfaceView ? "📺 Surface" : "🖼 Texture", accent: _useSurfaceView);
+            _renderModeBtn.Click += (_, _) => ToggleRenderMode();
+            _topToolbar.AddView(_renderModeBtn);
+
             _drawToggleBtn = CreateToolbarButton("✏️ 畫筆");
             _drawToggleBtn.Click += (_, _) => ToggleDrawPanel();
             _topToolbar.AddView(_drawToggleBtn);
@@ -235,6 +253,7 @@ namespace TouShangLaiAirPlay
                 var slot = new DeviceSlotView(this, i);
                 slot.LogCallback = AppendLog;
                 slot.SetStretchFill(_stretchFill);
+                slot.SetVideoModes(_useSoftwareDecoder, _useSurfaceView);
                 slot.MaximizeRequested += (_, slotIdx) =>
                 {
                     if (_layoutMode == LayoutMode.Single && _maximizedSlot == slotIdx)
@@ -730,6 +749,66 @@ namespace TouShangLaiAirPlay
             AppSettings.Current.Save();
             _stretchBtn.Text = _stretchFill ? "↔ 填滿" : "↔ 比例";
             foreach (var s in _slotViews) s.SetStretchFill(_stretchFill);
+        }
+
+        private void LoadVideoModePrefs()
+        {
+            try
+            {
+                var prefs = GetSharedPreferences(VideoPrefsName, FileCreationMode.Private);
+                _useSoftwareDecoder = prefs?.GetBoolean(PrefKeySoftwareDecoder, false) ?? false;
+                _useSurfaceView = prefs?.GetBoolean(PrefKeySurfaceView, false) ?? false;
+            }
+            catch { }
+        }
+
+        private void SaveVideoModePrefs()
+        {
+            try
+            {
+                var editor = GetSharedPreferences(VideoPrefsName, FileCreationMode.Private)?.Edit();
+                editor?.PutBoolean(PrefKeySoftwareDecoder, _useSoftwareDecoder);
+                editor?.PutBoolean(PrefKeySurfaceView, _useSurfaceView);
+                editor?.Apply();
+            }
+            catch { }
+        }
+
+        private void LogDeviceDiagnostics()
+        {
+            string abi = Build.SupportedAbis != null && Build.SupportedAbis.Count > 0 ? Build.SupportedAbis[0] : "unknown";
+            AppendLog($"裝置資訊: {Build.Manufacturer} {Build.Model} | Android {Build.VERSION.Release} (API {(int)Build.VERSION.SdkInt}) | 硬體={Build.Hardware} | 主板={Build.Board} | ABI={abi}");
+            AppendLog($"影像設定: 解碼={(_useSoftwareDecoder ? "軟解" : "硬解")}, 渲染={(_useSurfaceView ? "SurfaceView" : "TextureView")}");
+        }
+
+        private void ToggleDecoderMode()
+        {
+            _useSoftwareDecoder = !_useSoftwareDecoder;
+            SaveVideoModePrefs();
+            _decoderModeBtn.Text = _useSoftwareDecoder ? "🧩 軟解" : "⚡ 硬解";
+            StyleButton(_decoderModeBtn, _useSoftwareDecoder);
+            foreach (var s in _slotViews) s.SetVideoModes(_useSoftwareDecoder, _useSurfaceView);
+            Toast.MakeText(
+                this,
+                _useSoftwareDecoder
+                    ? "已切換為「軟體解碼」：可解決大屏硬解變色問題"
+                    : "已切換為「硬體解碼」：效能最佳",
+                ToastLength.Short)?.Show();
+        }
+
+        private void ToggleRenderMode()
+        {
+            _useSurfaceView = !_useSurfaceView;
+            SaveVideoModePrefs();
+            _renderModeBtn.Text = _useSurfaceView ? "📺 Surface" : "🖼 Texture";
+            StyleButton(_renderModeBtn, _useSurfaceView);
+            foreach (var s in _slotViews) s.SetVideoModes(_useSoftwareDecoder, _useSurfaceView);
+            Toast.MakeText(
+                this,
+                _useSurfaceView
+                    ? "已切換為「SurfaceView 大屏相容模式」：避開硬解變色"
+                    : "已切換為「TextureView 模式」：支援手動旋轉畫面",
+                ToastLength.Short)?.Show();
         }
 
         private void TogglePinMode()
