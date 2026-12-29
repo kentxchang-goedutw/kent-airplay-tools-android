@@ -419,6 +419,12 @@ namespace TouShangLaiAirPlay.UI
 
         public void SetConnected(string deviceName, string clientIp)
         {
+            lock (_decoderLock)
+            {
+                _cachedSpsPpsFrame = null;
+                _lastKeyFrame = null;
+            }
+
             _uiHandler.Post(() =>
             {
                 _isConnected = true;
@@ -466,6 +472,11 @@ namespace TouShangLaiAirPlay.UI
                 _statsText.Text = string.Empty;
                 _disconnectBtn.Visibility = ViewStates.Gone;
                 ApplyRotation(0, save: false);
+                if (_useSurfaceView)
+                {
+                    // Mount a fresh SurfaceView so the next device never inherits a stale Amlogic Surface/BufferQueue
+                    MountVideoView(true);
+                }
                 UpdateCardBackground();
             });
         }
@@ -531,7 +542,7 @@ namespace TouShangLaiAirPlay.UI
 
         private static bool ContainsSps(byte[] data)
         {
-            int limit = Math.Min(data.Length - 5, 128);
+            int limit = Math.Min(data.Length - 5, 4096);
             for (int i = 0; i <= limit; i++)
             {
                 if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1 && (data[i + 4] & 0x1F) == 7)
@@ -542,7 +553,7 @@ namespace TouShangLaiAirPlay.UI
 
         private static bool ContainsIdr(byte[] data)
         {
-            int limit = Math.Min(data.Length - 5, 256);
+            int limit = Math.Min(data.Length - 5, 4096);
             for (int i = 0; i <= limit; i++)
             {
                 if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1 && (data[i + 4] & 0x1F) == 5)

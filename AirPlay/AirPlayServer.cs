@@ -409,6 +409,7 @@ namespace TouShangLaiAirPlay.AirPlay
             catch (OperationCanceledException) { }
             catch (EndOfStreamException) { }
             catch (IOException) { }
+            catch (ObjectDisposedException) { }
             catch (Exception ex)
             {
                 Log($"RTSP 連線處理異常 ({clientIp}): {ex.Message}");

@@ -39,6 +39,7 @@ namespace TouShangLaiAirPlay.Audio
         private int _queuedFrames;
         private bool _playbackStarted;
 
+        private readonly object _audioLock = new();
         private AndroidAacDecoder? _decoder;
         private AudioTrack? _audioTrack;
         private byte[]? _eaesKey16;
@@ -152,26 +153,36 @@ namespace TouShangLaiAirPlay.Audio
 
         public void Flush()
         {
-            Array.Clear(_ringValid);
-            Array.Clear(_ring);
-            _hasStartSeq = false;
-            _queuedFrames = 0;
-            try
+            lock (_audioLock)
             {
-                _audioTrack?.Pause();
-                _audioTrack?.Flush();
-                _playbackStarted = false;
+                Array.Clear(_ringValid);
+                Array.Clear(_ring);
+                _hasStartSeq = false;
+                _queuedFrames = 0;
+                try
+                {
+                    if (_disposed == 0)
+                    {
+                        _audioTrack?.Pause();
+                        _audioTrack?.Flush();
+                    }
+                    _playbackStarted = false;
+                }
+                catch { }
             }
-            catch { }
         }
 
         private void ApplyVolume()
         {
-            try
+            lock (_audioLock)
             {
-                _audioTrack?.SetVolume(_muted ? 0f : Math.Clamp(_volume, 0f, 1f));
+                if (_disposed != 0) return;
+                try
+                {
+                    _audioTrack?.SetVolume(_muted ? 0f : Math.Clamp(_volume, 0f, 1f));
+                }
+                catch { }
             }
-            catch { }
         }
 
         private static short SeqDiff(ushort a, ushort b) => unchecked((short)(a - b));
@@ -224,83 +235,88 @@ namespace TouShangLaiAirPlay.Audio
                         Buffer.BlockCopy(data, 12, rawAudio, 0, payloadLen);
                     }
 
-                    if (!_hasStartSeq)
+                    lock (_audioLock)
                     {
-                        _hasStartSeq = true;
-                        _nextSeq = seq;
-                        _highestSeq = seq;
-                    }
-                    else
-                    {
-                        short diffFromNext = SeqDiff(seq, _nextSeq);
-                        if (diffFromNext < -100 || diffFromNext > 200)
+                        if (_disposed != 0) break;
+
+                        if (!_hasStartSeq)
                         {
-                            Flush();
                             _hasStartSeq = true;
                             _nextSeq = seq;
                             _highestSeq = seq;
                         }
-                        else if (diffFromNext < 0)
+                        else
+                        {
+                            short diffFromNext = SeqDiff(seq, _nextSeq);
+                            if (diffFromNext < -100 || diffFromNext > 200)
+                            {
+                                Flush();
+                                _hasStartSeq = true;
+                                _nextSeq = seq;
+                                _highestSeq = seq;
+                            }
+                            else if (diffFromNext < 0)
+                            {
+                                continue;
+                            }
+                            if (SeqDiff(seq, _highestSeq) > 0)
+                            {
+                                _highestSeq = seq;
+                            }
+                        }
+
+                        int slot = seq % JitterRingSize;
+                        if (!_ringValid[slot] || _ringSeq[slot] != seq)
+                        {
+                            _ring[slot] = rawAudio;
+                            _ringSeq[slot] = seq;
+                            _ringValid[slot] = true;
+                            _queuedFrames++;
+                        }
+
+                        if (!_playbackStarted && _queuedFrames < PrebufferFrames)
                         {
                             continue;
                         }
-                        if (SeqDiff(seq, _highestSeq) > 0)
+
+                        while (true)
                         {
-                            _highestSeq = seq;
-                        }
-                    }
-
-                    int slot = seq % JitterRingSize;
-                    if (!_ringValid[slot] || _ringSeq[slot] != seq)
-                    {
-                        _ring[slot] = rawAudio;
-                        _ringSeq[slot] = seq;
-                        _ringValid[slot] = true;
-                        _queuedFrames++;
-                    }
-
-                    if (!_playbackStarted && _queuedFrames < PrebufferFrames)
-                    {
-                        continue;
-                    }
-
-                    while (true)
-                    {
-                        int curSlot = _nextSeq % JitterRingSize;
-                        if (_ringValid[curSlot] && _ringSeq[curSlot] == _nextSeq)
-                        {
-                            byte[] frame = _ring[curSlot]!;
-                            _ringValid[curSlot] = false;
-                            _ring[curSlot] = null;
-                            _queuedFrames = Math.Max(0, _queuedFrames - 1);
-                            _nextSeq++;
-
-                            byte[]? pcm = _codec == AirPlayAudioCodec.Pcm
-                                ? frame
-                                : _decoder?.DecodeFrame(frame);
-
-                            if (pcm != null && pcm.Length > 0 && _audioTrack != null)
+                            int curSlot = _nextSeq % JitterRingSize;
+                            if (_ringValid[curSlot] && _ringSeq[curSlot] == _nextSeq)
                             {
-                                if (!_playbackStarted)
+                                byte[] frame = _ring[curSlot]!;
+                                _ringValid[curSlot] = false;
+                                _ring[curSlot] = null;
+                                _queuedFrames = Math.Max(0, _queuedFrames - 1);
+                                _nextSeq++;
+
+                                byte[]? pcm = _codec == AirPlayAudioCodec.Pcm
+                                    ? frame
+                                    : _decoder?.DecodeFrame(frame);
+
+                                if (pcm != null && pcm.Length > 0 && _audioTrack != null)
                                 {
-                                    _playbackStarted = true;
-                                    _audioTrack.Play();
-                                }
-                                _audioTrack.Write(pcm, 0, pcm.Length, WriteMode.NonBlocking);
-                                if (!loggedFirstPacket)
-                                {
-                                    loggedFirstPacket = true;
-                                    _log($"[槽位 {_session.SlotIndex + 1}] 音訊解碼播放中 ({_codec}, {pcm.Length}B/frame)");
+                                    if (!_playbackStarted)
+                                    {
+                                        _playbackStarted = true;
+                                        _audioTrack.Play();
+                                    }
+                                    _audioTrack.Write(pcm, 0, pcm.Length, WriteMode.NonBlocking);
+                                    if (!loggedFirstPacket)
+                                    {
+                                        loggedFirstPacket = true;
+                                        _log($"[槽位 {_session.SlotIndex + 1}] 音訊解碼播放中 ({_codec}, {pcm.Length}B/frame)");
+                                    }
                                 }
                             }
-                        }
-                        else if (SeqDiff(_highestSeq, _nextSeq) >= MaxGapSkipFrames)
-                        {
-                            _nextSeq++;
-                        }
-                        else
-                        {
-                            break;
+                            else if (SeqDiff(_highestSeq, _nextSeq) >= MaxGapSkipFrames)
+                            {
+                                _nextSeq++;
+                            }
+                            else
+                            {
+                                break;
+                            }
                         }
                     }
                 }
@@ -345,8 +361,13 @@ namespace TouShangLaiAirPlay.Audio
             try { _cts.Cancel(); } catch { }
             try { _dataUdp.Close(); _dataUdp.Dispose(); } catch { }
             try { _controlUdp.Close(); _controlUdp.Dispose(); } catch { }
-            try { _audioTrack?.Stop(); _audioTrack?.Release(); _audioTrack?.Dispose(); } catch { }
-            try { _decoder?.Dispose(); } catch { }
+            lock (_audioLock)
+            {
+                try { _audioTrack?.Stop(); _audioTrack?.Release(); _audioTrack?.Dispose(); } catch { }
+                _audioTrack = null;
+                try { _decoder?.Dispose(); } catch { }
+                _decoder = null;
+            }
             try { _cts.Dispose(); } catch { }
         }
     }

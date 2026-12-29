@@ -2,11 +2,11 @@
 
 讓 **Android 平板、大螢幕觸控顯示器或電視盒** 搖身一變成為區網 **AirPlay 螢幕鏡像接收端**，最多支援 **4 台 iPhone / iPad 同時投影**，內建馬卡龍教學介面、手寫畫筆標註、隨機投影密碼與硬體影音解碼，專為教室教學與簡報互動設計。
 
-> **Made by [阿剛老師](https://kentxchang.blogspot.tw)** · 目前版本：`v1.0.10`（Android 7.0 / API 24 以上）
+> **Made by [阿剛老師](https://kentxchang.blogspot.tw)** · 目前版本：`v1.0.11`（Android 7.0 / API 24 以上）
 
 ## 📥 立即下載安裝（APK）
 
-- **直接下載最新版 APK**：[tw.kentxchang.toushanglaiairplay-Signed.apk (v1.0.10, 45.27 MB)](https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/download/v1.0.10/tw.kentxchang.toushanglaiairplay-Signed.apk)
+- **直接下載最新版 APK**：[tw.kentxchang.toushanglaiairplay-Signed.apk (v1.0.11, 45.27 MB)](https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/download/v1.0.11/tw.kentxchang.toushanglaiairplay-Signed.apk)
 - **版本發佈頁（Releases）**：https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/latest
 
 > 安裝提示：下載後在 Android 裝置點擊 APK 即可安裝（首次安裝若系統提示安全性警告，請允許「安裝未知來源應用程式」）。
