@@ -26,14 +26,11 @@ namespace TouShangLaiAirPlay.Video
         private byte[]? _cachedPps;
         private bool _forceSoftware;
         private int _consecutiveErrors;
-        private int _framesWithoutOutput;
-        private bool _stallNotified;
         private bool _loggedFirstFrame;
         private bool _disposed;
 
         public event Action<int, int>? VideoSizeChanged;
         public event Action? FrameRendered;
-        public event Action? DecoderStalled;
 
         public bool IsSoftwareMode => _forceSoftware;
 
@@ -123,8 +120,6 @@ namespace TouShangLaiAirPlay.Video
 
             _ptsUs = 0;
             _consecutiveErrors = 0;
-            _framesWithoutOutput = 0;
-            _stallNotified = false;
             _loggedFirstFrame = false;
             string modeTag = _forceSoftware ? "軟解" : "硬解";
             string rotTag = _rotationDegrees != 0 ? $", rot={_rotationDegrees}°" : string.Empty;
@@ -171,8 +166,6 @@ namespace TouShangLaiAirPlay.Video
                     // Feed new SPS/PPS/IDR inline into the existing MediaCodec (adaptive playback)
                     // instead of tearing down & re-configuring on the same Surface, which stalls Amlogic c2 decoders!
                     _log?.Invoke($"H.264 偵測到解析度/SPS 變更 ({_width}x{_height})，動態套用至現有解碼器");
-                    _framesWithoutOutput = 0;
-                    _stallNotified = false;
                 }
 
                 if (_codec == null) return;
@@ -194,19 +187,11 @@ namespace TouShangLaiAirPlay.Video
                             inBuf.Put(annexBData);
                             _ptsUs += 16_666;
                             _codec.QueueInputBuffer(inIndex, 0, annexBData.Length, _ptsUs, MediaCodecBufferFlags.None);
-                            _framesWithoutOutput++;
                         }
                     }
 
                     DrainOutput();
                     _consecutiveErrors = 0;
-
-                    if (_framesWithoutOutput >= 45 && !_stallNotified)
-                    {
-                        _stallNotified = true;
-                        _log?.Invoke($"H.264 解碼器連續 {_framesWithoutOutput} 幀無輸出，觸發自動重建 Surface 恢復");
-                        DecoderStalled?.Invoke();
-                    }
                 }
                 catch (Exception ex)
                 {
@@ -300,8 +285,6 @@ namespace TouShangLaiAirPlay.Video
                 else if (outIndex >= 0)
                 {
                     _codec.ReleaseOutputBuffer(outIndex, true);
-                    _framesWithoutOutput = 0;
-                    _stallNotified = false;
                     if (!_loggedFirstFrame)
                     {
                         _loggedFirstFrame = true;

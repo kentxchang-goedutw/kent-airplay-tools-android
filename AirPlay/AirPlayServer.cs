@@ -254,7 +254,7 @@ namespace TouShangLaiAirPlay.AirPlay
                 airTunes.AddProperty("ss", "16");
                 airTunes.AddProperty("da", "true");
                 airTunes.AddProperty("sv", "false");
-                airTunes.AddProperty("ft", "0x5A7FFFE6,0x0");
+                airTunes.AddProperty("ft", "0x5A7FFEE6,0x0");
                 airTunes.AddProperty("am", "AppleTV5,3");
                 airTunes.AddProperty("pk", _pkHex);
                 airTunes.AddProperty("sf", flagsHex);
@@ -266,7 +266,7 @@ namespace TouShangLaiAirPlay.AirPlay
 
                 var airPlay = new ServiceProfile(ServerName, "_airplay._tcp", AirPlayPort);
                 airPlay.AddProperty("deviceid", DeviceMac);
-                airPlay.AddProperty("features", "0x5A7FFFE6,0x0");
+                airPlay.AddProperty("features", "0x5A7FFEE6,0x0");
                 airPlay.AddProperty("flags", flagsHex);
                 airPlay.AddProperty("model", "AppleTV5,3");
                 airPlay.AddProperty("pk", _pkHex);
@@ -1028,16 +1028,16 @@ namespace TouShangLaiAirPlay.AirPlay
         {
             return new Dictionary<string, object>
             {
-                // 0x5A7FFFE6: bit 8 ScreenRotate ON, bit 0 VideoV1 & bit 4 HLS OFF, upper 32 bits 0x0.
-                // Supports iPad auto-rotation while keeping YouTube inside Screen Mirroring.
-                ["features"] = 0x5A7FFFE6L,
+                // 0x5A7FFEE6: bit 8 ScreenRotate OFF (let iPad/iPhone rotate into landscape 1920x1080 automatically),
+                // bit 0 VideoV1 & bit 4 HLS OFF (keep YouTube inside Screen Mirroring), upper 32 bits 0x0.
+                ["features"] = 0x5A7FFEE6L,
                 ["name"] = ServerName,
                 ["displays"] = new List<Dictionary<string, object>>
                 {
                     new()
                     {
                         ["primaryInputDevice"] = 1,
-                        ["rotation"] = true,
+                        ["rotation"] = false,
                         ["widthPhysical"] = 0,
                         ["widthPixels"] = 1920.0,
                         ["heightPhysical"] = 0,

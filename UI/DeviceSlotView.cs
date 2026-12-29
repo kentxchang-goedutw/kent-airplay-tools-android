@@ -494,7 +494,7 @@ namespace TouShangLaiAirPlay.UI
             }
         }
 
-        public void PushH264Frame(byte[] annexBData, bool spsPpsChanged, int width = 0, int height = 0)
+        public void PushH264Frame(byte[] annexBData, bool spsPpsChanged, int width = 0, int height = 0, bool isKeyFrame = false)
         {
             lock (_decoderLock)
             {
@@ -502,11 +502,13 @@ namespace TouShangLaiAirPlay.UI
                 if (spsPpsChanged || hasSps)
                 {
                     _cachedSpsPpsFrame = annexBData;
-                    _lastKeyW = width > 16 ? width : _lastKeyW;
-                    _lastKeyH = height > 16 ? height : _lastKeyH;
+                    if (width > 16) _lastKeyW = width;
+                    if (height > 16) _lastKeyH = height;
                 }
 
-                if (spsPpsChanged || _lastKeyFrame == null || hasSps || ContainsIdr(annexBData))
+                // Strictly cache only true IDR key frames so rebuilding the decoder (e.g. on rotation)
+                // immediately feeds a valid SPS+PPS+IDR instead of a non-IDR P-frame that causes a black screen.
+                if (isKeyFrame || ContainsIdr(annexBData))
                 {
                     _lastKeyFrame = annexBData;
                     if (width > 16) _lastKeyW = width;
@@ -565,16 +567,6 @@ namespace TouShangLaiAirPlay.UI
                 _uiHandler.Post(UpdateTextureTransform);
             };
             dec.FrameRendered += OnFrameRendered;
-            dec.DecoderStalled += () =>
-            {
-                _uiHandler.Post(() =>
-                {
-                    if (_isConnected)
-                    {
-                        MountVideoView(_useSurfaceView);
-                    }
-                });
-            };
             return dec;
         }
 
@@ -583,16 +575,25 @@ namespace TouShangLaiAirPlay.UI
             if (_surface == null || !_surface.IsValid) return;
             if (_cachedSpsPpsFrame == null && _lastKeyFrame == null) return;
 
+            int w = _lastKeyW > 16 ? _lastKeyW : _videoWidth;
+            int h = _lastKeyH > 16 ? _lastKeyH : _videoHeight;
             _decoder?.Dispose();
-            _decoder = CreateDecoder(_surface, _lastKeyW > 16 ? _lastKeyW : _videoWidth, _lastKeyH > 16 ? _lastKeyH : _videoHeight);
+            _decoder = CreateDecoder(_surface, w, h);
+
+            if (_lastKeyFrame != null && ContainsSps(_lastKeyFrame))
+            {
+                // Best case: _lastKeyFrame already contains SPS + PPS + IDR in one clean access unit
+                _decoder.DecodeAndRender(_lastKeyFrame, false, w, h);
+                return;
+            }
 
             if (_cachedSpsPpsFrame != null)
             {
-                _decoder.DecodeAndRender(_cachedSpsPpsFrame, true, _lastKeyW, _lastKeyH);
+                _decoder.DecodeAndRender(_cachedSpsPpsFrame, false, w, h);
             }
             if (_lastKeyFrame != null && !ReferenceEquals(_lastKeyFrame, _cachedSpsPpsFrame))
             {
-                _decoder.DecodeAndRender(_lastKeyFrame, _cachedSpsPpsFrame == null, _lastKeyW, _lastKeyH);
+                _decoder.DecodeAndRender(_lastKeyFrame, false, w, h);
             }
         }
 

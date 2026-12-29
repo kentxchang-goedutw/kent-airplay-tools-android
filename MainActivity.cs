@@ -632,7 +632,7 @@ namespace TouShangLaiAirPlay
             _server.H264FrameReceived += (_, e) =>
             {
                 if (e.SlotIndex < 0 || e.SlotIndex >= 4) return;
-                _slotViews[e.SlotIndex].PushH264Frame(e.AnnexBData, e.IsSpsPpsChanged, e.Width, e.Height);
+                _slotViews[e.SlotIndex].PushH264Frame(e.AnnexBData, e.IsSpsPpsChanged, e.Width, e.Height, e.IsKeyFrame);
             };
             _server.LogMessage += (_, msg) => AppendLog(msg);
             _server.PinPromptRequested += (_, pin) =>
