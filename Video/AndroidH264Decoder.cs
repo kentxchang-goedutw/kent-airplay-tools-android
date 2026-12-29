@@ -20,25 +20,30 @@ namespace TouShangLaiAirPlay.Video
         private readonly MediaCodec.BufferInfo _bufferInfo = new();
         private int _width;
         private int _height;
+        private readonly int _rotationDegrees;
         private long _ptsUs;
         private byte[]? _cachedSps;
         private byte[]? _cachedPps;
         private bool _forceSoftware;
         private int _consecutiveErrors;
+        private int _framesWithoutOutput;
+        private bool _stallNotified;
         private bool _loggedFirstFrame;
         private bool _disposed;
 
         public event Action<int, int>? VideoSizeChanged;
         public event Action? FrameRendered;
+        public event Action? DecoderStalled;
 
         public bool IsSoftwareMode => _forceSoftware;
 
-        public AndroidH264Decoder(Surface surface, int width = 1920, int height = 1080, bool preferSoftware = false, Action<string>? log = null)
+        public AndroidH264Decoder(Surface surface, int width = 1920, int height = 1080, bool preferSoftware = false, int rotationDegrees = 0, Action<string>? log = null)
         {
             _surface = surface;
             _width = width > 16 ? width : 1920;
             _height = height > 16 ? height : 1080;
             _forceSoftware = preferSoftware;
+            _rotationDegrees = ((rotationDegrees % 360) + 360) % 360;
             _log = log;
         }
 
@@ -52,6 +57,13 @@ namespace TouShangLaiAirPlay.Video
 
             var format = MediaFormat.CreateVideoFormat(MediaFormat.MimetypeVideoAvc, w, h);
             format.SetInteger(MediaFormat.KeyMaxInputSize, 4 * 1024 * 1024);
+            // Enable adaptive playback headroom so portrait <-> landscape rotation never requires recreating the codec
+            format.SetInteger(MediaFormat.KeyMaxWidth, Math.Max(w, 2048));
+            format.SetInteger(MediaFormat.KeyMaxHeight, Math.Max(h, 2048));
+            if (_rotationDegrees != 0)
+            {
+                format.SetInteger(MediaFormat.KeyRotation, _rotationDegrees);
+            }
 
             if (_cachedSps != null && _cachedSps.Length > 0)
                 format.SetByteBuffer("csd-0", ByteBuffer.Wrap(_cachedSps));
@@ -111,9 +123,12 @@ namespace TouShangLaiAirPlay.Video
 
             _ptsUs = 0;
             _consecutiveErrors = 0;
+            _framesWithoutOutput = 0;
+            _stallNotified = false;
             _loggedFirstFrame = false;
             string modeTag = _forceSoftware ? "軟解" : "硬解";
-            _log?.Invoke($"H.264 解碼器已啟動: {chosenName} [{modeTag}] ({w}x{h}, SPS={_cachedSps?.Length ?? 0}B, PPS={_cachedPps?.Length ?? 0}B)");
+            string rotTag = _rotationDegrees != 0 ? $", rot={_rotationDegrees}°" : string.Empty;
+            _log?.Invoke($"H.264 解碼器已啟動: {chosenName} [{modeTag}] ({w}x{h}{rotTag}, SPS={_cachedSps?.Length ?? 0}B, PPS={_cachedPps?.Length ?? 0}B)");
             return true;
         }
 
@@ -140,7 +155,7 @@ namespace TouShangLaiAirPlay.Video
                 if (width > 16) _width = width;
                 if (height > 16) _height = height;
 
-                if (_codec == null || spsPpsChanged)
+                if (_codec == null)
                 {
                     // Wait until we have SPS/PPS so MediaCodec configures reliably across all SoCs
                     if (_cachedSps == null || _cachedPps == null)
@@ -150,6 +165,14 @@ namespace TouShangLaiAirPlay.Video
 
                     if (!InitCodec(_width, _height))
                         return;
+                }
+                else if (spsPpsChanged)
+                {
+                    // Feed new SPS/PPS/IDR inline into the existing MediaCodec (adaptive playback)
+                    // instead of tearing down & re-configuring on the same Surface, which stalls Amlogic c2 decoders!
+                    _log?.Invoke($"H.264 偵測到解析度/SPS 變更 ({_width}x{_height})，動態套用至現有解碼器");
+                    _framesWithoutOutput = 0;
+                    _stallNotified = false;
                 }
 
                 if (_codec == null) return;
@@ -171,11 +194,19 @@ namespace TouShangLaiAirPlay.Video
                             inBuf.Put(annexBData);
                             _ptsUs += 16_666;
                             _codec.QueueInputBuffer(inIndex, 0, annexBData.Length, _ptsUs, MediaCodecBufferFlags.None);
+                            _framesWithoutOutput++;
                         }
                     }
 
                     DrainOutput();
                     _consecutiveErrors = 0;
+
+                    if (_framesWithoutOutput >= 45 && !_stallNotified)
+                    {
+                        _stallNotified = true;
+                        _log?.Invoke($"H.264 解碼器連續 {_framesWithoutOutput} 幀無輸出，觸發自動重建 Surface 恢復");
+                        DecoderStalled?.Invoke();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -269,6 +300,8 @@ namespace TouShangLaiAirPlay.Video
                 else if (outIndex >= 0)
                 {
                     _codec.ReleaseOutputBuffer(outIndex, true);
+                    _framesWithoutOutput = 0;
+                    _stallNotified = false;
                     if (!_loggedFirstFrame)
                     {
                         _loggedFirstFrame = true;

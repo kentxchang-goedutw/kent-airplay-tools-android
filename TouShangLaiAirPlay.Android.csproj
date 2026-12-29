@@ -9,8 +9,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationId>tw.kentxchang.toushanglaiairplay</ApplicationId>
     <ApplicationTitle>投上來 AirPlay</ApplicationTitle>
-    <ApplicationVersion>9</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.8</ApplicationDisplayVersion>
+    <ApplicationVersion>10</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.9</ApplicationDisplayVersion>
     <RootNamespace>TouShangLaiAirPlay</RootNamespace>
     <AssemblyName>TouShangLaiAirPlay.Android</AssemblyName>
     <AndroidPackageFormat>apk</AndroidPackageFormat>

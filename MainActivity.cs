@@ -806,8 +806,8 @@ namespace TouShangLaiAirPlay
             Toast.MakeText(
                 this,
                 _useSurfaceView
-                    ? "已切換為「SurfaceView 大屏相容模式」：避開硬解變色"
-                    : "已切換為「TextureView 模式」：支援手動旋轉畫面",
+                    ? "已切換為「SurfaceView 大屏相容模式」：避開硬解變色並支援旋轉"
+                    : "已切換為「TextureView 模式」",
                 ToastLength.Short)?.Show();
         }
 

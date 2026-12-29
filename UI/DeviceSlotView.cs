@@ -216,15 +216,7 @@ namespace TouShangLaiAirPlay.UI
             _topOverlay.AddView(_muteBtn);
 
             _rotateBtn = CreateMiniButton("⟳");
-            _rotateBtn.Click += (_, _) =>
-            {
-                if (_useSurfaceView)
-                {
-                    Toast.MakeText(Context, "Surface 大屏模式不支援手動旋轉，請切換回 Texture 模式", ToastLength.Short)?.Show();
-                    return;
-                }
-                ApplyRotation(_rotationAngle + 90, save: true);
-            };
+            _rotateBtn.Click += (_, _) => ApplyRotation(_rotationAngle + 90, save: true);
             _topOverlay.AddView(_rotateBtn);
 
             _maximizeBtn = CreateMiniButton("⛶");
@@ -325,13 +317,21 @@ namespace TouShangLaiAirPlay.UI
                 else if (decoderChanged)
                 {
                     LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] 切換解碼模式 → {(useSoftwareDecoder ? "軟體解碼" : "硬體解碼")}");
-                    lock (_decoderLock)
+                    if (_useSurfaceView)
                     {
-                        _decoder?.Dispose();
-                        _decoder = null;
-                        if (_surface != null && _surface.IsValid)
+                        // Re-mount SurfaceView to obtain a fresh Surface and avoid Amlogic Codec2 BufferQueue stall
+                        MountVideoView(true);
+                    }
+                    else
+                    {
+                        lock (_decoderLock)
                         {
-                            RestartDecoderWithCachedFramesLocked();
+                            _decoder?.Dispose();
+                            _decoder = null;
+                            if (_surface != null && _surface.IsValid)
+                            {
+                                RestartDecoderWithCachedFramesLocked();
+                            }
                         }
                     }
                 }
@@ -472,11 +472,21 @@ namespace TouShangLaiAirPlay.UI
 
         public void ApplyRotation(int degrees, bool save = true)
         {
-            _rotationAngle = ((degrees % 360) + 360) % 360;
+            int nextAngle = ((degrees % 360) + 360) % 360;
+            bool changed = nextAngle != _rotationAngle;
+            _rotationAngle = nextAngle;
             _uiHandler.Post(() =>
             {
                 _rotateBtn.Text = _rotationAngle == 0 ? "⟳" : $"⟳{_rotationAngle}°";
-                UpdateTextureTransform();
+                if (_useSurfaceView && changed && _isConnected)
+                {
+                    // SurfaceView uses MediaFormat.KeyRotation; remounting provides a fresh Surface safely
+                    MountVideoView(true);
+                }
+                else
+                {
+                    UpdateTextureTransform();
+                }
             });
             if (save && _isConnected && !string.IsNullOrWhiteSpace(_deviceName))
             {
@@ -546,6 +556,7 @@ namespace TouShangLaiAirPlay.UI
                 width,
                 height,
                 preferSoftware: _useSoftwareDecoder,
+                rotationDegrees: _useSurfaceView ? _rotationAngle : 0,
                 log: msg => LogCallback?.Invoke($"[槽位 {_slotIndex + 1}] {msg}"));
             dec.VideoSizeChanged += (w, h) =>
             {
@@ -554,6 +565,16 @@ namespace TouShangLaiAirPlay.UI
                 _uiHandler.Post(UpdateTextureTransform);
             };
             dec.FrameRendered += OnFrameRendered;
+            dec.DecoderStalled += () =>
+            {
+                _uiHandler.Post(() =>
+                {
+                    if (_isConnected)
+                    {
+                        MountVideoView(_useSurfaceView);
+                    }
+                });
+            };
             return dec;
         }
 
@@ -618,10 +639,13 @@ namespace TouShangLaiAirPlay.UI
 
                 int targetW = containerW;
                 int targetH = containerH;
+                bool swappedRot = (_rotationAngle == 90 || _rotationAngle == 270);
+                float surfContentW = swappedRot ? _videoHeight : _videoWidth;
+                float surfContentH = swappedRot ? _videoWidth : _videoHeight;
                 if (!_stretchFill)
                 {
                     float viewRatio = (float)containerW / containerH;
-                    float contentRatio = (float)_videoWidth / _videoHeight;
+                    float contentRatio = surfContentW / surfContentH;
                     if (contentRatio > viewRatio)
                     {
                         targetW = containerW;
