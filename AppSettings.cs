@@ -14,7 +14,7 @@ namespace TouShangLaiAirPlay
         private static readonly object Lock = new();
         private static readonly string FilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "TouShangLaiAirPlay", "settings.json");
+            "TouShangLai", "settings.json");
 
         public static AppSettings Current { get; } = Load();
 

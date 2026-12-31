@@ -19,7 +19,7 @@ using TouShangLaiAirPlay.UI;
 namespace TouShangLaiAirPlay
 {
     [Activity(
-        Label = "投上來 AirPlay",
+        Label = "投上來",
         MainLauncher = true,
         ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.ScreenLayout,
         ScreenOrientation = ScreenOrientation.UserLandscape,
@@ -127,7 +127,7 @@ namespace TouShangLaiAirPlay
             _topToolbar.AddView(_serviceDot, new LinearLayout.LayoutParams(Dp(10), Dp(10)) { RightMargin = Dp(6) });
 
             var titleCol = new LinearLayout(this) { Orientation = Orientation.Vertical };
-            var appTitle = new TextView(this) { Text = "投上來 AirPlay" };
+            var appTitle = new TextView(this) { Text = "投上來" };
             appTitle.SetTextSize(ComplexUnitType.Sp, 14);
             appTitle.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
             appTitle.SetTextColor(Color.Rgb(58, 49, 71));
@@ -140,12 +140,12 @@ namespace TouShangLaiAirPlay
             _topToolbar.AddView(titleCol, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { RightMargin = Dp(10) });
 
             string defaultName = $"投上來-{Build.Model ?? "Android"}";
-            if (defaultName.Length > 24) defaultName = "投上來 AirPlay";
+            if (defaultName.Length > 24) defaultName = "投上來";
 
             _serverNameBox = new EditText(this)
             {
                 Text = defaultName,
-                Hint = "AirPlay 名稱"
+                Hint = "顯示名稱"
             };
             _serverNameBox.SetSingleLine(true);
             _serverNameBox.SetTextSize(ComplexUnitType.Sp, 12);
@@ -160,8 +160,8 @@ namespace TouShangLaiAirPlay
             var applyBtn = CreateToolbarButton("套用", accent: true);
             applyBtn.Click += (_, _) =>
             {
-                string name = _serverNameBox.Text?.Trim() ?? "投上來 AirPlay";
-                if (string.IsNullOrEmpty(name)) name = "投上來 AirPlay";
+                string name = _serverNameBox.Text?.Trim() ?? "投上來";
+                if (string.IsNullOrEmpty(name)) name = "投上來";
                 _server?.RestartWithName(name);
                 RefreshNetworkInfo();
                 Toast.MakeText(this, $"已套用名稱：{name}", ToastLength.Short)?.Show();
@@ -597,7 +597,7 @@ namespace TouShangLaiAirPlay
 
         private void StartAirPlayServer()
         {
-            string name = _serverNameBox.Text?.Trim() ?? "投上來 AirPlay";
+            string name = _serverNameBox.Text?.Trim() ?? "投上來";
             _server = new AirPlayServer(name);
             _server.SlotConnected += (_, e) =>
             {
@@ -655,7 +655,7 @@ namespace TouShangLaiAirPlay
                 dotBg.SetColor(Color.Rgb(239, 68, 68));
                 _serviceDot.Background = dotBg;
                 _networkInfoText.Text = $"啟動失敗：{ex.Message}";
-                AppendLog($"AirPlay 啟動失敗：{ex}");
+                AppendLog($"無線投影服務啟動失敗：{ex}");
             }
         }
 
@@ -904,7 +904,7 @@ namespace TouShangLaiAirPlay
             scroll.AddView(tv);
 
             new AlertDialog.Builder(this)
-                .SetTitle("AirPlay 連線記錄")!
+                .SetTitle("連線記錄")!
                 .SetView(scroll)!
                 .SetNeutralButton("💾 存成 TXT", (_, _) => SaveLogToTxt(text))!
                 .SetPositiveButton("關閉", (_, _) => { })!
@@ -913,8 +913,8 @@ namespace TouShangLaiAirPlay
 
         private void SaveLogToTxt(string logText)
         {
-            string fileName = $"AirPlay記錄_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
-            string content = $"=== 投上來 AirPlay 連線記錄 ({DateTime.Now:yyyy-MM-dd HH:mm:ss}) ===\r\n{logText}\r\n";
+            string fileName = $"投上來記錄_{DateTime.Now:yyyyMMdd_HHmmss}.txt";
+            string content = $"=== 投上來 連線記錄 ({DateTime.Now:yyyy-MM-dd HH:mm:ss}) ===\r\n{logText}\r\n";
             byte[] bytes = Encoding.UTF8.GetBytes(content);
 
             try

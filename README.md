@@ -1,12 +1,12 @@
-# 投上來 （Android 版）
+# 投上來（Android 版）
 
-讓 **Android 平板、大螢幕觸控顯示器或電視盒** 搖身一變成為區網 **AirPlay 螢幕鏡像接收端**，最多支援 **4 台 iPhone / iPad 同時投影**，內建馬卡龍教學介面、手寫畫筆標註、隨機投影密碼與硬體影音解碼，專為教室教學與簡報互動設計。
+讓 **Android 平板、大螢幕觸控顯示器或電視盒** 搖身一變成為區網 **無線螢幕鏡像接收端**，最多支援 **4 台 iPhone / iPad 同時投影**，內建馬卡龍教學介面、手寫畫筆標註、隨機投影密碼與硬體影音解碼，專為教室教學與簡報互動設計。
 
-> **Made by [阿剛老師](https://kentxchang.blogspot.tw)** · 目前版本：`v1.0.11`（Android 7.0 / API 24 以上）
+> **Made by [阿剛老師](https://kentxchang.blogspot.tw)** · 目前版本：`v1.0.12`（Android 7.0 / API 24 以上）
 
 ## 📥 立即下載安裝（APK）
 
-- **直接下載最新版 APK**：[tw.kentxchang.toushanglaiairplay-Signed.apk (v1.0.11, 45.27 MB)](https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/download/v1.0.11/tw.kentxchang.toushanglaiairplay-Signed.apk)
+- **直接下載最新版 APK**：[tw.kentxchang.toushanglaiairplay-Signed.apk (v1.0.12, 45.27 MB)](https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/download/v1.0.12/tw.kentxchang.toushanglaiairplay-Signed.apk)
 - **版本發佈頁（Releases）**：https://github.com/kentxchang-goedutw/kent-airplay-tools-android/releases/latest
 
 > 安裝提示：下載後在 Android 裝置點擊 APK 即可安裝（首次安裝若系統提示安全性警告，請允許「安裝未知來源應用程式」）。
@@ -15,10 +15,10 @@
 
 ## ✨ 安卓版主要功能
 
-### 1. 多裝置區網 AirPlay 螢幕鏡像（最多 4 台同時投影）
+### 1. 多裝置區網無線螢幕鏡像（最多 4 台同時投影）
 - 支援同一個 Wi-Fi / 區網內的 iPhone、iPad 直接從控制中心「螢幕鏡像輸出」連線，不需在 iOS 端安裝任何額外 App。
 - 自動向 Android 系統取得 `WifiManager.MulticastLock`，穩定進行 mDNS 服務廣播。
-- 上方工具列可直接自訂 **AirPlay 顯示名稱** 並即時套用，並同步顯示本機區網 IP 與連線狀態綠燈。
+- 上方工具列可直接自訂 **顯示名稱** 並即時套用，並同步顯示本機區網 IP 與連線狀態綠燈。
 
 ### 2. 智慧動態排版與畫面切換
 - **✨ 自動排版（預設）**：依實際連線裝置數量自動調整版面：
@@ -34,7 +34,7 @@
 - **大屏變色／相容性修復開關（自動記憶設定）**：針對部分學校 Android 觸控大屏硬體解碼器在 `TextureView` 上容易出現畫面偏棕／紅藍變色的問題，工具列提供即時免重連切換按鈕：
   - **`🖼 Texture` / `📺 Surface`**：切換為 `SurfaceView` 大屏相容模式，直接走硬體顯示管線（HWC）避開 GPU 轉色異常，同時保有硬解流暢度。
   - **`⚡ 硬解` / `🧩 軟解`**：強制改用 Android 標準軟體 H.264 解碼器，徹底排除特定電視晶片硬解色彩異常。
-- **音訊解碼（`AndroidAacDecoder`）**：使用 Android 內建 `MediaCodec`（FDK-AAC）即時解碼 AirPlay 鏡像音訊（支援 **AAC-ELD** 與 **AAC-LC**），讓 YouTube、教學影片與音樂聲音同步播放。
+- **音訊解碼（`AndroidAacDecoder`）**：使用 Android 內建 `MediaCodec`（FDK-AAC）即時解碼鏡像音訊（支援 **AAC-ELD** 與 **AAC-LC**），讓 YouTube、教學影片與音樂聲音同步播放。
 
 ### 4. 個別裝置獨立控制
 每一個投影框皆採專屬馬卡龍四色識別（晴空藍、薰衣草紫、薄荷綠、蜜桃橘），並提供獨立操作列：
@@ -58,7 +58,7 @@
 - 全螢幕右上角保留半透明浮動膠囊（**`✏️ 畫筆`** 與 **`❐ 退出全螢幕`**），教學過程中不必退出全螢幕也能隨時書寫標註。
 
 ### 8. 連線記錄檢視與 TXT 匯出
-- 點選 **「📄 記錄」** 可查看即時 AirPlay 連線狀態、裝置硬體資訊（機型、Android 版本、晶片/主板/ABI）與解碼器色彩輸出格式（`color-format`、`color-standard`、`color-range`、`stride` 等，保留最近 300 筆）。
+- 點選 **「📄 記錄」** 可查看即時連線狀態、裝置硬體資訊（機型、Android 版本、晶片/主板/ABI）與解碼器色彩輸出格式（`color-format`、`color-standard`、`color-range`、`stride` 等，保留最近 300 筆）。
 - 支援一鍵 **「💾 存成 TXT」**，將記錄檔匯出至裝置的「下載（Downloads）」資料夾，方便連線與大屏顯色排錯。
 
 ### 9. 教學友善細節
@@ -72,7 +72,7 @@
 - **系統版本**：Android 7.0（API 24）或以上（建議 Android 10+ 獲得最佳低延遲與檔案匯出體驗）
 - **網路環境**：Android 裝置與 iPhone / iPad 需連線至**同一個區網（Wi-Fi / LAN）**
 - **使用權限**：
-  - `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`：建立區網 AirPlay 接收服務
+  - `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`：建立區網無線投影接收服務
   - `CHANGE_WIFI_MULTICAST_STATE`：啟用 mDNS 區域網路廣播，讓 iOS 搜尋得到裝置
   - `WAKE_LOCK`：投影期間保持螢幕常亮
 
@@ -83,14 +83,14 @@
 本專案使用 **C# / .NET 10 for Android (`net10.0-android`)** 開發：
 
 ```text
-TouShangLaiAirPlay.Android/
+投上來.Android/
 ├── MainActivity.cs                 # 主介面、動態排版、全螢幕、PIN 碼、解碼/渲染模式切換與日誌管理
 ├── AppSettings.cs                  # 裝置旋轉與畫面比例偏好設定
 ├── AndroidManifest.xml             # Android 權限與應用程式設定
 ├── TouShangLaiAirPlay.Android.csproj
-├── AirPlay/                        # AirPlay 伺服器、RTSP、FairPlay、SRP PIN 碼驗證與 Plist 解析
+├── AirPlay/                        # 無線投影伺服器、RTSP、驗證加密、SRP PIN 碼驗證與 Plist 解析
 ├── Audio/
-│   ├── AirPlayAudioSession.cs      # AirPlay UDP RTP 音訊接收、解密與播放
+│   ├── AirPlayAudioSession.cs      # UDP RTP 音訊接收、解密與播放
 │   └── AndroidAacDecoder.cs        # Android MediaCodec AAC-ELD / AAC-LC 解碼器
 ├── Video/
 │   └── AndroidH264Decoder.cs       # Android MediaCodec H.264 硬體/軟體解碼器與色彩格式診斷
@@ -102,7 +102,7 @@ TouShangLaiAirPlay.Android/
     └── values/styles.xml           # 應用程式樣式
 ```
 
-> **編譯說明**：本專案已完整整合 AirPlay 核心與資源檔，安裝 `.NET 10 SDK` 與 `android` 工作負載（`dotnet workload install android`）後，即可直接執行 `dotnet build -c Release` 獨立建置 APK。
+> **編譯說明**：本專案已完整整合無線投影核心與資源檔，安裝 `.NET 10 SDK` 與 `android` 工作負載（`dotnet workload install android`）後，即可直接執行 `dotnet build -c Release` 獨立建置 APK。
 
 ---
 
